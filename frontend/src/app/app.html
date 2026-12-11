@@ -1,0 +1,45 @@
+<header class="topbar">
+  <div class="topbar__inner container">
+    <a routerLink="/" class="brand" (click)="menuOpen.set(false)">
+      <span class="brand__mark" aria-hidden="true">🎟</span>
+      <span>TicketFlow</span>
+    </a>
+
+    <button class="menu-toggle" type="button" [attr.aria-expanded]="menuOpen()" aria-controls="main-nav"
+            (click)="menuOpen.set(!menuOpen())">
+      <span class="sr-only">Menu</span>☰
+    </button>
+
+    <nav id="main-nav" class="nav" [class.nav--open]="menuOpen()" (click)="menuOpen.set(false)">
+      <a routerLink="/" routerLinkActive="is-active" [routerLinkActiveOptions]="{ exact: true }">Events</a>
+      @if (session.authenticated()) {
+        <a routerLink="/bookings" routerLinkActive="is-active">My bookings</a>
+        <a routerLink="/tickets" routerLinkActive="is-active">Tickets</a>
+        <a routerLink="/notifications" routerLinkActive="is-active">Notifications</a>
+        @if (session.isStaff()) {
+          <a routerLink="/staff/check-in" routerLinkActive="is-active">Check-in</a>
+        }
+        @if (session.isAdmin()) {
+          <a routerLink="/admin/events" routerLinkActive="is-active">Manage events</a>
+        }
+      }
+      <span class="nav__spacer"></span>
+      @if (session.authenticated()) {
+        <a routerLink="/profile" routerLinkActive="is-active" class="nav__user">{{ session.displayName() || 'Profile' }}</a>
+        <button type="button" class="btn btn--ghost btn--sm" (click)="session.logout()">Sign out</button>
+      } @else {
+        <button type="button" class="btn btn--ghost btn--sm" (click)="session.login()">Sign in</button>
+        <button type="button" class="btn btn--primary btn--sm" (click)="session.register()">Create account</button>
+      }
+    </nav>
+  </div>
+</header>
+
+<main class="container main">
+  <router-outlet />
+</main>
+
+<footer class="footer container">
+  <span>© {{ year }} TicketFlow</span>
+  <span class="muted">Payments are simulated: test card 4242 4242 4242 4242</span>
+</footer>

@@ -152,8 +152,11 @@ services:
     ports:
       - "8180:8080"
     volumes:
+      # The volume covers /opt/keycloak/data, which the image creates owned by the
+      # keycloak user (a volume on a path missing from the image would be root-owned:
+      # Keycloak could not write its database). The realm file is mounted inside it.
+      - keycloak-data:/opt/keycloak/data
       - ./docker/keycloak:/opt/keycloak/data/import:ro
-      - keycloak-data:/opt/keycloak/data/h2
     healthcheck:
       # No curl in the image: plain HTTP over bash's /dev/tcp (management port 9000).
       test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q '200 OK' <&3"]

@@ -25,20 +25,23 @@
       {
         "name": "ADMIN",
         "description": "Manages the event catalogue and the customers"
+      },
+      {
+        "name": "default-roles-ticketflow",
+        "description": "Every new user (self-registration included) is a CUSTOMER",
+        "composite": true,
+        "composites": {
+          "realm": [
+            "CUSTOMER",
+            "offline_access",
+            "uma_authorization"
+          ]
+        }
       }
     ]
   },
   "defaultRole": {
-    "name": "default-roles-ticketflow",
-    "description": "Every new user (self-registration included) is a CUSTOMER",
-    "composite": true,
-    "composites": {
-      "realm": [
-        "CUSTOMER",
-        "offline_access",
-        "uma_authorization"
-      ]
-    }
+    "name": "default-roles-ticketflow"
   },
   "clients": [
     {

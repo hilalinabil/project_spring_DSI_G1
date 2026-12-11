@@ -21,6 +21,9 @@ import java.util.UUID;
 @Table(name = "outbox_events", indexes = @Index(name = "idx_outbox_unpublished", columnList = "publishedAt, id"))
 public class OutboxEvent {
 
+    /** 1 MiB: far above any TicketFlow message; makes MySQL use MEDIUMTEXT. */
+    public static final int MAX_PAYLOAD_LENGTH = 1_048_576;
+
     static final int MAX_ERROR_LENGTH = 500;
 
     @Id
@@ -39,8 +42,13 @@ public class OutboxEvent {
     @Column(nullable = false, updatable = false, length = 128)
     private String messageKey;
 
+    /**
+     * The JSON envelope. The length matters: without it, @Lob String is 255
+     * long and MySQL creates a TINYTEXT (255 bytes) that rejects real messages.
+     * With it, MySQL creates a MEDIUMTEXT (16 MB), H2 a CLOB.
+     */
     @Lob
-    @Column(nullable = false, updatable = false)
+    @Column(nullable = false, updatable = false, length = MAX_PAYLOAD_LENGTH)
     private String payload;
 
     @Column(nullable = false, updatable = false)
