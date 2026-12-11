@@ -27,6 +27,14 @@
         "description": "Manages the event catalogue and the customers"
       },
       {
+        "name": "offline_access",
+        "description": "${role_offline-access}"
+      },
+      {
+        "name": "uma_authorization",
+        "description": "${role_uma_authorization}"
+      },
+      {
         "name": "default-roles-ticketflow",
         "description": "Every new user (self-registration included) is a CUSTOMER",
         "composite": true,

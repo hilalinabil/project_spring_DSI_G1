@@ -121,6 +121,9 @@ const POLL_FOR_MS = 30_000;
               </form>
             </section>
           }
+          @if (b.status === 'PENDING_PAYMENT' && !payment() && !paid()) {
+            <div class="card muted">Preparing your payment…</div>
+          }
           @if (paid() && b.status === 'PENDING_PAYMENT') {
             <div class="alert alert--success">Payment accepted, confirming your booking…</div>
           }
@@ -234,9 +237,14 @@ export class BookingPage {
     });
   }
 
-  /** States whose next step is asynchronous: RESERVING, paid but not confirmed yet, confirmed without tickets yet. */
+  /**
+   * States whose next step happens asynchronously (Kafka): RESERVING; awaiting
+   * payment while payment-service has not opened the payment yet, or after
+   * paying until the booking is confirmed; confirmed until the tickets exist.
+   */
   private isSettling(booking: Booking): boolean {
-    return booking.status === 'RESERVING' || booking.status === 'PENDING_PAYMENT' && this.paid()
+    return booking.status === 'RESERVING'
+      || booking.status === 'PENDING_PAYMENT' && (this.paid() || this.payment() === null)
       || booking.status === 'CONFIRMED' && this.tickets().length === 0;
   }
 

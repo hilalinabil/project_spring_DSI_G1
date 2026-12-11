@@ -28,6 +28,11 @@ export const appConfig: ApplicationConfig = {
           renewTimeBeforeTokenExpiresInSeconds: 30,
           ignoreNonceAfterRefresh: true,
           secureRoutes: [`${environment.apiUrl}/api/`],
+          // The library would navigate to "/" after the sign-in callback; CallbackPage
+          // navigates instead, back to the page the user was on.
+          triggerAuthorizationResultEvent: true,
+          // Keycloak issues refresh tokens without the offline_access scope.
+          disableRefreshTokenOfflineAccessScopeWarning: true,
           logLevel: LogLevel.Warn,
         },
       },
