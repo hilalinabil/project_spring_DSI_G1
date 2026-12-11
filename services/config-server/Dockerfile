@@ -10,18 +10,25 @@ WORKDIR /workspace
 COPY mvnw ./
 COPY .mvn/ .mvn/
 COPY pom.xml ./
-COPY services/config-server/pom.xml     services/config-server/
-COPY services/discovery-server/pom.xml  services/discovery-server/
-COPY services/api-gateway/pom.xml       services/api-gateway/
-COPY services/customer-service/pom.xml  services/customer-service/
-COPY services/event-service/pom.xml     services/event-service/
-COPY services/booking-service/pom.xml   services/booking-service/
+COPY libs/ticketflow-messaging/pom.xml   libs/ticketflow-messaging/
+COPY libs/ticketflow-web/pom.xml         libs/ticketflow-web/
+COPY services/config-server/pom.xml        services/config-server/
+COPY services/discovery-server/pom.xml     services/discovery-server/
+COPY services/api-gateway/pom.xml          services/api-gateway/
+COPY services/customer-service/pom.xml     services/customer-service/
+COPY services/event-service/pom.xml        services/event-service/
+COPY services/booking-service/pom.xml      services/booking-service/
 COPY services/notification-service/pom.xml services/notification-service/
+COPY services/payment-service/pom.xml      services/payment-service/
+COPY services/ticket-service/pom.xml       services/ticket-service/
 
 # Dependencies in their own layer: only re-downloaded when a POM changes.
 RUN ./mvnw -B -ntp -pl services/config-server -am dependency:go-offline
 
-# Sources of this module only, then package.
+# Sources of the shared library (built by -am when this module uses it) and of
+# this module, then package.
+COPY libs/ticketflow-messaging/src libs/ticketflow-messaging/src
+COPY libs/ticketflow-web/src libs/ticketflow-web/src
 COPY services/config-server/src services/config-server/src
 RUN ./mvnw -B -ntp -pl services/config-server -am package -DskipTests
 

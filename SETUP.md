@@ -313,7 +313,7 @@ All public endpoints are called through the gateway at `http://localhost:8080`.
 | Method | Path | Description |
 |---|---|---|
 | POST | `/api/customers` | Create a customer → `201` + `Location` |
-| GET | `/api/customers` | List customers |
+| GET | `/api/customers?page=0&size=20` | List customers, paginated (page size 1 to 50, otherwise `400`) |
 | GET | `/api/customers/{id}` | Get one customer (`404` if missing) |
 | PUT | `/api/customers/{id}` | Update a customer |
 | DELETE | `/api/customers/{id}` | Delete a customer |
@@ -366,7 +366,7 @@ curl -i -X POST http://localhost:8080/api/bookings \
 | Valid booking | `201`, status `PENDING_PAYMENT`, price snapshot and total; `BookingCreated` published to Kafka |
 | Unknown customer | `404` "customer not found" |
 | Unknown event | `404` "event not found" |
-| Event not published | `409` |
+| Event not published (DRAFT/CLOSED, also if closed between the check and the reservation) | `409` "event N is CLOSED, only PUBLISHED events can be booked" |
 | Not enough seats | `409` "not enough seats" (seats unchanged) |
 | Quantity outside 1 to 10 | `400` |
 | event-service or customer-service unavailable | `503` "… is unavailable, try again later" |

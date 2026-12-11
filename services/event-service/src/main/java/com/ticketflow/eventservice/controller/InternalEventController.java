@@ -14,6 +14,8 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * Internal API for booking-service only. NOT routed by the gateway: it is
  * reachable only inside the Docker network (service-to-service via Eureka).
+ * There is no release endpoint: seats go back when booking-service publishes
+ * BookingCancelled (see BookingCancelledListener), tied to the booking id.
  */
 @RestController
 @RequestMapping("/internal/events")
@@ -32,11 +34,6 @@ public class InternalEventController {
 
     @PostMapping("/{id}/reservations")
     InternalEventResponse reserve(@PathVariable Long id, @Valid @RequestBody SeatsRequest request) {
-        return service.reserveSeats(id, request.quantity());
-    }
-
-    @PostMapping("/{id}/releases")
-    InternalEventResponse release(@PathVariable Long id, @Valid @RequestBody SeatsRequest request) {
-        return service.releaseSeats(id, request.quantity());
+        return service.reserveSeats(id, request.bookingId(), request.quantity());
     }
 }

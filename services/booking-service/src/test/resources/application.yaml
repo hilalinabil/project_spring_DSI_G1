@@ -1,8 +1,8 @@
 # Test copy of src/main/resources/application.yaml (same name, so it replaces it
-# on the test classpath). Tests run without a Config Server, Eureka, MySQL or the
-# remote services: no configserver: import here, H2 in-memory (test scope),
-# values inlined. Feign clients are mocked in the unit tests; the circuit
-# breaker test points them at a local stub server.
+# on the test classpath). Tests run without a Config Server, Eureka, MySQL, Kafka
+# or the remote services: no configserver: import here, H2 in-memory (test
+# scope), values inlined. Feign clients are mocked in the unit tests; the
+# circuit breaker test points them at a local stub server.
 #
 # Feign + circuit breaker settings: same values as booking-service.yaml in the
 # config repo (keep in sync).
@@ -25,19 +25,15 @@ spring:
         enabled: true
         group:
           enabled: true
-  # No broker in the tests (publisher mocked or KafkaTemplate mocked). Same
-  # producer settings as the config repo; max.block.ms keeps an accidental
-  # send from hanging.
+  # No broker: the outbox relay and the listeners are off (the tests call the
+  # listener method and read the outbox table themselves).
   kafka:
     bootstrap-servers: localhost:9094
+    listener:
+      auto-startup: false
     producer:
-      client-id: booking-service
-      acks: all
       properties:
-        enable.idempotence: true
         max.block.ms: 2000
-        request.timeout.ms: 5000
-        delivery.timeout.ms: 10000
   jpa:
     open-in-view: false
     hibernate:
@@ -50,9 +46,22 @@ management:
     health:
       show-details: always
 ticketflow:
+  booking:
+    payment-timeout: 15m
+    reserving-timeout: 2m
+    remote-attempts: 2
+    retry-backoff: 10ms
+    # The tests run the expiry job themselves.
+    expiry-initial-delay: 1h
+  messaging:
+    outbox:
+      enabled: false
   kafka:
     topics:
       booking-created: ticketflow.booking.created
+      booking-confirmed: ticketflow.booking.confirmed
+      booking-cancelled: ticketflow.booking.cancelled
+      payment-succeeded: ticketflow.payment.succeeded
 resilience4j:
   circuitbreaker:
     configs:

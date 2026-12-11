@@ -23,6 +23,9 @@ TicketFlow is an event ticketing platform built as a **Spring Boot / Spring Clou
 - [Testing](#testing)
 - [Security notes](#security-notes)
 - [Known limitations](#known-limitations)
+- [Booking lifecycle](#booking-lifecycle)
+- [Security (Keycloak)](#security-keycloak)
+- [API documentation](#api-documentation)
 - [Roadmap](#roadmap)
 
 ---
@@ -102,16 +105,20 @@ There are four separate flows:
 
 | Service | Port | Published on host | Role |
 |---|---|---|---|
-| `api-gateway` | 8080 | yes (public entry point) | Single entry point, explicit routes only |
+| `api-gateway` | 8080 | yes (public entry point) | Single entry point, explicit routes only; validates Keycloak tokens; Swagger UI |
+| `keycloak` | 8080 (8180 on host) | yes | Identity provider (OIDC), realm `ticketflow` |
 | `discovery-server` | 8761 | `127.0.0.1` only | Eureka service registry and dashboard |
 | `config-server` | 8888 | no | Serves configuration from the GitHub config repo |
 | `customer-service` | 8081 | no | Customer accounts and profiles |
 | `event-service` | 8082 | no | Event catalogue, publication and seat inventory |
-| `booking-service` | 8083 | no | Bookings; validates customers and reserves seats through Feign; publishes `BookingCreated` |
-| `notification-service` | 8084 | no | Consumes booking events and sends notifications (logged for now); no HTTP API |
+| `booking-service` | 8083 | no | Bookings and their lifecycle (reserve, pay, expire, cancel); Feign to customer/event; booking events via outbox |
+| `notification-service` | 8084 | no | Consumes booking and payment events, stores and sends notifications (logged); lists a customer's notifications |
+| `payment-service` | 8085 | no | Simulated card payments and refunds |
+| `ticket-service` | 8086 | no | Issues one ticket per seat when a booking is confirmed; check-in at the venue |
 | `mysql` | 3306 | `127.0.0.1` only | One server, one database per service |
 | `kafka` | 9092 (internal), 9094 (host), 9093 (controller) | 9094 on `127.0.0.1` only | Single Kafka broker + KRaft controller |
-| `kafka-init` | – | no | One-shot container: creates the topics, then exits `0` |
+| `kafka-init` | – | no | One-shot container: creates the topics (and their `.dlt`), then exits `0` |
+| `mysql-init` | – | no | One-shot container: creates the databases and users (also on an existing volume), then exits `0` |
 
 Business services can only be reached through the gateway. MySQL, Eureka and Kafka's host listener are bound to `127.0.0.1`, so they're reachable from the developer's machine but not from the network.
 
@@ -313,7 +320,7 @@ All public endpoints are called through the gateway at `http://localhost:8080`.
 | Method | Path | Description |
 |---|---|---|
 | POST | `/api/customers` | Create a customer → `201` + `Location` |
-| GET | `/api/customers` | List customers |
+| GET | `/api/customers?page=0&size=20` | List customers, paginated (page size 1 to 50, otherwise `400`) |
 | GET | `/api/customers/{id}` | Get one customer (`404` if missing) |
 | PUT | `/api/customers/{id}` | Update a customer |
 | DELETE | `/api/customers/{id}` | Delete a customer |
@@ -366,7 +373,7 @@ curl -i -X POST http://localhost:8080/api/bookings \
 | Valid booking | `201`, status `PENDING_PAYMENT`, price snapshot and total; `BookingCreated` published to Kafka |
 | Unknown customer | `404` "customer not found" |
 | Unknown event | `404` "event not found" |
-| Event not published | `409` |
+| Event not published (DRAFT/CLOSED, also if closed between the check and the reservation) | `409` "event N is CLOSED, only PUBLISHED events can be booked" |
 | Not enough seats | `409` "not enough seats" (seats unchanged) |
 | Quantity outside 1 to 10 | `400` |
 | event-service or customer-service unavailable | `503` "… is unavailable, try again later" |
@@ -660,6 +667,66 @@ Security and operations:
 
 ---
 
+## Booking lifecycle
+
+```
+POST /api/bookings ─► RESERVING ──seats reserved──► PENDING_PAYMENT ──paid──► CONFIRMED
+                          │                              │                     │
+                          └─refused/failed─► CANCELLED ◄─┴─timeout / cancel ───┘
+```
+
+- Seats are reserved in event-service **keyed by the booking id**, so a retried call never reserves twice.
+- A booking not paid within `ticketflow.booking.payment-timeout` (15 min) is cancelled by `BookingExpiryJob`; a booking stuck in RESERVING (crash mid-saga) is cancelled after `reserving-timeout`.
+- Every transition writes its event to the **outbox** in the same transaction (`libs/ticketflow-messaging`); a relay publishes it to Kafka. Consumers de-duplicate with an **inbox** table and send poison messages to `<topic>.dlt` after bounded retries.
+- `BookingCancelled` makes event-service release the seats, payment-service refund (if paid) and ticket-service void the tickets.
+
+| Topic | Producer | Consumers |
+|---|---|---|
+| `ticketflow.booking.created` | booking | payment (opens the payment), notification |
+| `ticketflow.booking.confirmed` | booking | ticket (issues tickets), notification |
+| `ticketflow.booking.cancelled` | booking | event (releases seats), payment (refund), ticket (voids), notification |
+| `ticketflow.payment.succeeded` | payment | booking (confirms) |
+| `ticketflow.payment.failed` / `refunded` | payment | notification |
+
+Payments are simulated (`CardSimulator`): any Luhn-valid number is accepted, except numbers ending in `0002` (insufficient funds) and `0069` (expired card). Test card: `4242 4242 4242 4242`.
+
+## Security (Keycloak)
+
+Keycloak (http://localhost:8180, realm `ticketflow`) is imported from `docker/keycloak/ticketflow-realm.json`:
+
+| User | Password | Roles |
+|---|---|---|
+| alice, bob | alice123, bob123 | CUSTOMER |
+| staff | staff123 | CUSTOMER, STAFF |
+| admin | admin123 | CUSTOMER, ADMIN |
+
+Demo passwords only. Self-registration is open and every new user is a CUSTOMER.
+
+- The **gateway** is an OAuth2 resource server: it checks the token's signature (realm JWKS), issuer, audience `ticketflow-api` and expiry, and applies role rules: the event catalogue is public, managing it is ADMIN, ticket check-in is STAFF/ADMIN, everything else under `/api/**` needs a login.
+- It then **removes any `X-User-Id` / `X-Customer-Id` / `X-User-Roles` header sent by the client** and sets them from the token. The customer id comes from customer-service (`POST /internal/customers/resolve`): the user's first request creates their customer profile, or links an existing one with the same email.
+- Each service checks **ownership** from those headers (`libs/ticketflow-web`, `Caller`): a customer only sees and changes their own bookings, payments, tickets and notifications; an ADMIN can pass `customerId`.
+- The services are not published outside the Docker network, so the headers can only come from the gateway.
+
+Get a token (direct grant, for local testing; browser apps use the authorization code flow with PKCE):
+
+```bash
+TOKEN=$(curl -s http://localhost:8180/realms/ticketflow/protocol/openid-connect/token \
+  -d grant_type=password -d client_id=ticketflow-web -d username=alice -d password=alice123 \
+  | jq -r .access_token)
+
+curl -H "Authorization: Bearer $TOKEN" http://localhost:8080/api/customers/me
+curl -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"eventId":1,"quantity":2}' http://localhost:8080/api/bookings
+curl -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"cardHolder":"Alice Martin","cardNumber":"4242424242424242","expiry":"12/30","cvc":"123"}' \
+  http://localhost:8080/api/payments/bookings/1/pay
+curl -H "Authorization: Bearer $TOKEN" "http://localhost:8080/api/tickets?bookingId=1"
+```
+
+## API documentation
+
+Swagger UI: http://localhost:8080/swagger-ui.html. Pick a service in the top bar; **Authorize** logs in with Keycloak (client `ticketflow-web`, PKCE). Each service describes only its public `/api/**` endpoints; the gateway routes `/docs/{service}/v3/api-docs` to them.
+
 ## Roadmap
 
 Based on the TicketFlow *cahier des charges*:
@@ -673,14 +740,15 @@ Based on the TicketFlow *cahier des charges*:
 - [x] Resilience4j circuit breakers, one per Feign client (TP5)
 - [x] Kafka in KRaft mode, TicketFlow topics, CLI cheat sheet (TP6)
 - [x] `BookingCreated` event and a Notification Service (idempotent consumer)
-- [ ] Transactional outbox, dead-letter topic, durable de-duplication
-- [ ] More domain events (`BookingConfirmed`, `BookingCancelled`, payment events)
-- [ ] Bounded, idempotent retries
-- [ ] Keycloak (OIDC/JWT): authentication, roles, identity from the token
-- [ ] Simulated Payment Service and Ticket Service
-- [ ] Booking expiry and cancellation
+- [x] Transactional outbox, dead-letter topic, durable de-duplication
+- [x] More domain events (`BookingConfirmed`, `BookingCancelled`, payment events)
+- [x] Bounded, idempotent retries
+- [x] Keycloak (OIDC/JWT): authentication, roles, identity from the token
+- [x] Simulated Payment Service and Ticket Service
+- [x] Booking expiry and cancellation
 - [ ] AI Assistant Service and MCP Tool Server, with a Telegram bot
 - [ ] Angular web front end
-- [ ] OpenAPI documentation and `/api/v1` versioning
+- [x] OpenAPI documentation (Swagger UI on the gateway)
+- [ ] `/api/v1` versioning
 
 ---

@@ -26,6 +26,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 @WebMvcTest(EventController.class)
 class EventControllerTest {
@@ -42,6 +43,15 @@ class EventControllerTest {
                 status, Instant.parse("2026-01-01T00:00:00Z"));
     }
 
+    /** Identity headers as forwarded by the gateway. */
+    private static MockHttpServletRequestBuilder asAdmin(MockHttpServletRequestBuilder request) {
+        return request.header("X-User-Id", "admin-sub").header("X-Customer-Id", "1").header("X-User-Roles", "ADMIN");
+    }
+
+    private static MockHttpServletRequestBuilder asCustomer(MockHttpServletRequestBuilder request) {
+        return request.header("X-User-Id", "alice-sub").header("X-Customer-Id", "2").header("X-User-Roles", "CUSTOMER");
+    }
+
     private static final String VALID_BODY = """
             {"title":"Concert","description":"desc","venue":"Arena","city":"Rabat",
              "startDateTime":"2030-01-01T20:00:00","price":150.00,"capacity":500}
@@ -51,7 +61,7 @@ class EventControllerTest {
     void createReturns201WithLocation() throws Exception {
         when(service.create(any())).thenReturn(response(42L, EventStatus.DRAFT));
 
-        mockMvc.perform(post("/api/events").contentType(MediaType.APPLICATION_JSON).content(VALID_BODY))
+        mockMvc.perform(asAdmin(post("/api/events")).contentType(MediaType.APPLICATION_JSON).content(VALID_BODY))
                 .andExpect(status().isCreated())
                 .andExpect(header().string("Location", "http://localhost/api/events/42"))
                 .andExpect(jsonPath("$.id").value(42))
@@ -66,7 +76,7 @@ class EventControllerTest {
                  "startDateTime":"2000-01-01T20:00:00","price":-1,"capacity":0}
                 """;
 
-        mockMvc.perform(post("/api/events").contentType(MediaType.APPLICATION_JSON).content(body))
+        mockMvc.perform(asAdmin(post("/api/events")).contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.status").value(400))
                 .andExpect(jsonPath("$.error").value("Bad Request"))
@@ -80,7 +90,7 @@ class EventControllerTest {
 
     @Test
     void malformedJsonReturns400() throws Exception {
-        mockMvc.perform(post("/api/events").contentType(MediaType.APPLICATION_JSON).content("{oops"))
+        mockMvc.perform(asAdmin(post("/api/events")).contentType(MediaType.APPLICATION_JSON).content("{oops"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value("malformed JSON request body"));
     }
@@ -119,7 +129,7 @@ class EventControllerTest {
     void publishReturnsThePublishedEvent() throws Exception {
         when(service.publish(1L)).thenReturn(response(1L, EventStatus.PUBLISHED));
 
-        mockMvc.perform(patch("/api/events/1/publish"))
+        mockMvc.perform(asAdmin(patch("/api/events/1/publish")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("PUBLISHED"));
     }
@@ -129,7 +139,7 @@ class EventControllerTest {
         when(service.close(1L)).thenThrow(
                 new InvalidEventStateException(1L, EventStatus.DRAFT, EventStatus.CLOSED));
 
-        mockMvc.perform(patch("/api/events/1/close"))
+        mockMvc.perform(asAdmin(patch("/api/events/1/close")))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.status").value(409))
                 .andExpect(jsonPath("$.error").value("Conflict"));
@@ -139,5 +149,31 @@ class EventControllerTest {
     void nonNumericIdReturns400() throws Exception {
         mockMvc.perform(get("/api/events/abc"))
                 .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void onlyAnAdminManagesTheCatalogue() throws Exception {
+        mockMvc.perform(post("/api/events").contentType(MediaType.APPLICATION_JSON).content(VALID_BODY))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(asCustomer(post("/api/events")).contentType(MediaType.APPLICATION_JSON).content(VALID_BODY))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.message").value("requires role ADMIN"));
+        mockMvc.perform(asCustomer(patch("/api/events/1/publish"))).andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/events").param("status", "DRAFT")).andExpect(status().isUnauthorized());
+        verifyNoInteractions(service);
+    }
+
+    @Test
+    void adminListsDraftsAndSeesAnyEvent() throws Exception {
+        when(service.listByStatus(EventStatus.DRAFT, 0, 20)).thenReturn(
+                new PageResponse<>(java.util.List.of(response(3L, EventStatus.DRAFT)), 0, 20, 1, 1));
+        when(service.getAny(3L)).thenReturn(response(3L, EventStatus.DRAFT));
+
+        mockMvc.perform(asAdmin(get("/api/events")).param("status", "DRAFT"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[0].status").value("DRAFT"));
+        mockMvc.perform(asAdmin(get("/api/events/3")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("DRAFT"));
     }
 }

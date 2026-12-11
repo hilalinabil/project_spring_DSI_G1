@@ -8,6 +8,7 @@ import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
@@ -36,9 +37,15 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.NOT_FOUND, "resource not found", request);
     }
 
-    @ExceptionHandler({EventNotBookableException.class, NotEnoughSeatsException.class})
+    @ExceptionHandler({EventNotBookableException.class, NotEnoughSeatsException.class,
+            InvalidBookingStateException.class})
     ResponseEntity<ErrorResponse> conflict(RuntimeException ex, HttpServletRequest request) {
         return build(HttpStatus.CONFLICT, ex.getMessage(), request);
+    }
+
+    @ExceptionHandler(ObjectOptimisticLockingFailureException.class)
+    ResponseEntity<ErrorResponse> concurrentUpdate(HttpServletRequest request) {
+        return build(HttpStatus.CONFLICT, "the booking was modified concurrently, retry", request);
     }
 
     @ExceptionHandler(ServiceUnavailableException.class)

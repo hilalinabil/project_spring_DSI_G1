@@ -9,7 +9,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import com.ticketflow.bookingservice.repository.BookingRepository;
-import com.ticketflow.bookingservice.service.BookingEventPublisher;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker.State;
 import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
@@ -30,7 +29,6 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
@@ -39,11 +37,13 @@ import org.springframework.test.web.servlet.ResultActions;
  * stub of event-service and customer-service (JDK HttpServer). Thresholds come
  * from the test application.yaml (copy of the config repo). Only differences:
  * a short wait in OPEN state (so the HALF_OPEN test does not wait 10 s) and a
- * short read timeout (so the timeout case is fast).
+ * short read timeout (so the timeout case is fast), and no retry.
  */
 @SpringBootTest(properties = {
         "resilience4j.circuitbreaker.configs.remote-service.wait-duration-in-open-state=1500ms",
         "spring.cloud.openfeign.client.config.event-service.read-timeout=300",
+        // One attempt per call: the counts below are about the breaker, not the retries.
+        "ticketflow.booking.remote-attempts=1",
 })
 @AutoConfigureMockMvc
 class FeignCircuitBreakerTest {
@@ -86,9 +86,6 @@ class FeignCircuitBreakerTest {
     TimeLimiterRegistry timeLimiters;
     @Autowired
     BookingRepository repository;
-    /** No broker in this test: publishing is covered by KafkaBookingEventPublisherTest. */
-    @MockitoBean
-    BookingEventPublisher publisher;
 
     CircuitBreaker eventBreaker;
     CircuitBreaker customerBreaker;
@@ -109,7 +106,8 @@ class FeignCircuitBreakerTest {
     }
 
     private ResultActions book() throws Exception {
-        return mockMvc.perform(post("/api/bookings").contentType(MediaType.APPLICATION_JSON).content(BOOKING));
+        return mockMvc.perform(post("/api/bookings").contentType(MediaType.APPLICATION_JSON).content(BOOKING)
+                .header("X-User-Id", "alice-sub").header("X-Customer-Id", "7").header("X-User-Roles", "CUSTOMER"));
     }
 
     @Test
@@ -232,7 +230,7 @@ class FeignCircuitBreakerTest {
     private static HttpServer startStub() {
         try {
             HttpServer server = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
-            server.createContext("/api/customers/", exchange -> {
+            server.createContext("/internal/customers/", exchange -> {
                 customerRequests.incrementAndGet();
                 switch (customerMode.get()) {
                     case SERVER_ERROR -> reply(exchange, 500, "{}");

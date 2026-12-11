@@ -5,6 +5,7 @@ import java.time.Instant;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -29,7 +30,8 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.NOT_FOUND, message, request);
     }
 
-    @ExceptionHandler({InvalidEventStateException.class, NotEnoughSeatsException.class})
+    @ExceptionHandler({InvalidEventStateException.class, NotEnoughSeatsException.class,
+            ReservationCancelledException.class, ReservationMismatchException.class})
     ResponseEntity<ErrorResponse> conflict(RuntimeException ex, HttpServletRequest request) {
         return build(HttpStatus.CONFLICT, ex.getMessage(), request);
     }
@@ -37,6 +39,12 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(ObjectOptimisticLockingFailureException.class)
     ResponseEntity<ErrorResponse> concurrentUpdate(HttpServletRequest request) {
         return build(HttpStatus.CONFLICT, "the event was modified concurrently, retry", request);
+    }
+
+    /** Two requests for the same booking raced (the reservation row is unique): retry. */
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    ResponseEntity<ErrorResponse> duplicateReservation(HttpServletRequest request) {
+        return build(HttpStatus.CONFLICT, "concurrent request for the same booking, retry", request);
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)

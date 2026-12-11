@@ -11,6 +11,25 @@ spring:
     open-in-view: false
     hibernate:
       ddl-auto: create-drop
+  kafka:
+    # No broker in most tests: listeners stay stopped. BookingCancelledListenerTest
+    # starts them against an embedded broker.
+    bootstrap-servers: localhost:9094
+    listener:
+      auto-startup: false
+    consumer:
+      auto-offset-reset: earliest
 eureka:
   client:
     enabled: false
+ticketflow:
+  kafka:
+    topics:
+      booking-cancelled: ticketflow.booking.cancelled
+  messaging:
+    outbox:
+      # event-service publishes nothing.
+      enabled: false
+    consumer:
+      initial-backoff: 100ms
+      max-retries: 1

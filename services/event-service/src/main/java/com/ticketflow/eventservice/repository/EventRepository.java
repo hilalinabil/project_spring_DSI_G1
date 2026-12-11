@@ -35,7 +35,7 @@ public interface EventRepository extends JpaRepository<Event, Long> {
     int reserveSeats(@Param("id") Long id, @Param("quantity") int quantity);
 
     /**
-     * Gives seats back (compensation), capped at the capacity.
+     * Gives seats back (cancelled booking), capped at the capacity.
      *
      * @return 1 if the event exists, 0 otherwise
      */

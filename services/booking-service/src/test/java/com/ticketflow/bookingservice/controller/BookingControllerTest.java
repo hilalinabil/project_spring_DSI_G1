@@ -2,6 +2,8 @@ package com.ticketflow.bookingservice.controller;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -9,6 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.ticketflow.bookingservice.dto.BookingRequest;
 import com.ticketflow.bookingservice.dto.BookingResponse;
 import com.ticketflow.bookingservice.dto.PageResponse;
 import com.ticketflow.bookingservice.entity.BookingStatus;
@@ -27,18 +30,32 @@ import java.util.Map;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.context.WebApplicationContext;
 
 @WebMvcTest(BookingController.class)
 class BookingControllerTest {
 
     @Autowired
+    WebApplicationContext context;
+
+    /** Every request as customer 7 (identity headers forwarded by the gateway), unless a test overrides them. */
     MockMvc mockMvc;
+
+    @BeforeEach
+    void setUp() {
+        mockMvc = MockMvcBuilders.webAppContextSetup(context)
+                .defaultRequest(get("/").header("X-User-Id", "alice-sub").header("X-Customer-Id", "7")
+                        .header("X-User-Roles", "CUSTOMER"))
+                .build();
+    }
 
     @MockitoBean
     BookingService service;
@@ -49,7 +66,8 @@ class BookingControllerTest {
 
     private static BookingResponse response(Long id) {
         return new BookingResponse(id, 7L, 42L, 3, new BigDecimal("150.00"), new BigDecimal("450.00"),
-                BookingStatus.PENDING_PAYMENT, Instant.parse("2026-01-01T00:00:00Z"));
+                BookingStatus.PENDING_PAYMENT, null, Instant.parse("2026-01-01T00:00:00Z"),
+                Instant.parse("2026-01-01T00:15:00Z"));
     }
 
     @Test
@@ -162,8 +180,66 @@ class BookingControllerTest {
 
         mockMvc.perform(get("/api/bookings").param("customerId", "7").param("size", "51"))
                 .andExpect(status().isBadRequest());
-        mockMvc.perform(get("/api/bookings"))
+        // A customer only lists their own bookings...
+        mockMvc.perform(get("/api/bookings")).andExpect(status().isOk());
+        mockMvc.perform(get("/api/bookings").param("customerId", "8")).andExpect(status().isForbidden());
+        // ...an ADMIN must say whose.
+        mockMvc.perform(get("/api/bookings").header("X-User-Roles", "ADMIN"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value("customerId: is required"));
+    }
+
+    @Test
+    void theCallerIsTheCustomerUnlessAnAdminBooksForSomeoneElse() throws Exception {
+        when(service.create(any())).thenReturn(response(5L));
+        String otherCustomer = "{\"customerId\":99,\"eventId\":42,\"quantity\":3}";
+
+        mockMvc.perform(post("/api/bookings").contentType(MediaType.APPLICATION_JSON).content(otherCustomer))
+                .andExpect(status().isCreated());
+        verify(service).create(new BookingRequest(7L, 42L, 3));
+
+        mockMvc.perform(post("/api/bookings").header("X-User-Roles", "ADMIN")
+                        .contentType(MediaType.APPLICATION_JSON).content(otherCustomer))
+                .andExpect(status().isCreated());
+        verify(service).create(new BookingRequest(99L, 42L, 3));
+    }
+
+    @Test
+    void anonymousCallsAre401AndOtherPeoplesBookingsAre403() throws Exception {
+        MockMvc anonymous = MockMvcBuilders.webAppContextSetup(context).build();
+        anonymous.perform(post("/api/bookings").contentType(MediaType.APPLICATION_JSON).content(VALID_BODY))
+                .andExpect(status().isUnauthorized());
+
+        when(service.get(6L)).thenReturn(new BookingResponse(6L, 8L, 42L, 1, BigDecimal.TEN, BigDecimal.TEN,
+                BookingStatus.PENDING_PAYMENT, null, Instant.now(), null));
+        mockMvc.perform(get("/api/bookings/6")).andExpect(status().isForbidden());
+        mockMvc.perform(post("/api/bookings/6/cancel")).andExpect(status().isForbidden());
+        verify(service, never()).cancel(6L);
+        mockMvc.perform(get("/api/bookings/6").header("X-User-Roles", "ADMIN")).andExpect(status().isOk());
+    }
+
+    @Test
+    void cancelReturnsTheCancelledBooking() throws Exception {
+        when(service.get(5L)).thenReturn(response(5L));
+        when(service.cancel(5L)).thenReturn(new BookingResponse(5L, 7L, 42L, 3, new BigDecimal("150.00"),
+                new BigDecimal("450.00"), BookingStatus.CANCELLED,
+                com.ticketflow.bookingservice.entity.CancellationReason.CUSTOMER,
+                Instant.parse("2026-01-01T00:00:00Z"), null));
+
+        mockMvc.perform(post("/api/bookings/5/cancel"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("CANCELLED"))
+                .andExpect(jsonPath("$.cancellationReason").value("CUSTOMER"));
+    }
+
+    @Test
+    void cancellingAnAlreadyCancelledBookingIs409() throws Exception {
+        when(service.get(5L)).thenReturn(response(5L));
+        when(service.cancel(5L)).thenThrow(new com.ticketflow.bookingservice.exception.InvalidBookingStateException(
+                5L, BookingStatus.CANCELLED, "cancelled"));
+
+        mockMvc.perform(post("/api/bookings/5/cancel"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message").value("booking 5 is CANCELLED, it cannot be cancelled"));
     }
 }

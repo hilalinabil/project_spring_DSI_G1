@@ -45,50 +45,54 @@ class InternalEventControllerTest {
 
     @Test
     void reserveReturns200() throws Exception {
-        when(service.reserveSeats(1L, 2)).thenReturn(
+        when(service.reserveSeats(1L, 5L, 2)).thenReturn(
                 new InternalEventResponse(1L, EventStatus.PUBLISHED, 6, new BigDecimal("150.00")));
 
         mockMvc.perform(post("/internal/events/1/reservations")
-                        .contentType(MediaType.APPLICATION_JSON).content("{\"quantity\":2}"))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"bookingId\":5,\"quantity\":2}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.availableSeats").value(6));
     }
 
     @Test
     void reserveWithoutEnoughSeatsReturns409() throws Exception {
-        when(service.reserveSeats(1L, 9)).thenThrow(new NotEnoughSeatsException(1L, 9, 8));
+        when(service.reserveSeats(1L, 5L, 9)).thenThrow(new NotEnoughSeatsException(1L, 9, 8));
 
         mockMvc.perform(post("/internal/events/1/reservations")
-                        .contentType(MediaType.APPLICATION_JSON).content("{\"quantity\":9}"))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"bookingId\":5,\"quantity\":9}"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.status").value(409));
     }
 
     @Test
     void reserveOnUnknownEventReturns404() throws Exception {
-        when(service.reserveSeats(99L, 1)).thenThrow(new EventNotFoundException(99L));
+        when(service.reserveSeats(99L, 5L, 1)).thenThrow(new EventNotFoundException(99L));
 
         mockMvc.perform(post("/internal/events/99/reservations")
-                        .contentType(MediaType.APPLICATION_JSON).content("{\"quantity\":1}"))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"bookingId\":5,\"quantity\":1}"))
                 .andExpect(status().isNotFound());
     }
 
     @Test
     void reserveWithInvalidQuantityReturns400() throws Exception {
         mockMvc.perform(post("/internal/events/1/reservations")
-                        .contentType(MediaType.APPLICATION_JSON).content("{\"quantity\":0}"))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"bookingId\":5,\"quantity\":0}"))
                 .andExpect(status().isBadRequest());
         verifyNoInteractions(service);
     }
 
     @Test
-    void releaseReturns200() throws Exception {
-        when(service.releaseSeats(1L, 2)).thenReturn(
-                new InternalEventResponse(1L, EventStatus.PUBLISHED, 10, new BigDecimal("150.00")));
+    void reserveWithoutBookingIdReturns400() throws Exception {
+        mockMvc.perform(post("/internal/events/1/reservations")
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"quantity\":2}"))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(service);
+    }
 
+    @Test
+    void thereIsNoReleaseEndpointAnyMore() throws Exception {
         mockMvc.perform(post("/internal/events/1/releases")
                         .contentType(MediaType.APPLICATION_JSON).content("{\"quantity\":2}"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.availableSeats").value(10));
+                .andExpect(status().isNotFound());
     }
 }

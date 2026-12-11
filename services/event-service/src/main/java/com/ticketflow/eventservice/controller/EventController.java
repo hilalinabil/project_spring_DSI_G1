@@ -3,7 +3,9 @@ package com.ticketflow.eventservice.controller;
 import com.ticketflow.eventservice.dto.EventRequest;
 import com.ticketflow.eventservice.dto.EventResponse;
 import com.ticketflow.eventservice.dto.PageResponse;
+import com.ticketflow.eventservice.entity.EventStatus;
 import com.ticketflow.eventservice.service.EventService;
+import com.ticketflow.web.Caller;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -33,32 +35,46 @@ public class EventController {
     }
 
     @PostMapping
-    ResponseEntity<EventResponse> create(@Valid @RequestBody EventRequest request) {
+    ResponseEntity<EventResponse> create(Caller caller, @Valid @RequestBody EventRequest request) {
+        caller.requireAnyRole(Caller.ADMIN);
         EventResponse created = service.create(request);
         URI location = ServletUriComponentsBuilder.fromCurrentRequest()
                 .path("/{id}").buildAndExpand(created.id()).toUri();
         return ResponseEntity.created(location).body(created);
     }
 
+    /**
+     * Public: the PUBLISHED events. An ADMIN may ask for another status
+     * (DRAFT, CLOSED) to manage the catalogue.
+     */
     @GetMapping
-    PageResponse<EventResponse> listPublished(
+    PageResponse<EventResponse> list(
+            Caller caller,
+            @RequestParam(required = false) EventStatus status,
             @RequestParam(defaultValue = "0") @Min(0) int page,
             @RequestParam(defaultValue = "20") @Min(1) @Max(MAX_PAGE_SIZE) int size) {
-        return service.listPublished(page, size);
+        if (status == null || status == EventStatus.PUBLISHED) {
+            return service.listPublished(page, size);
+        }
+        caller.requireAnyRole(Caller.ADMIN);
+        return service.listByStatus(status, page, size);
     }
 
+    /** Public: a PUBLISHED event (404 otherwise). An ADMIN sees any event. */
     @GetMapping("/{id}")
-    EventResponse get(@PathVariable Long id) {
-        return service.getPublished(id);
+    EventResponse get(Caller caller, @PathVariable Long id) {
+        return caller.isAdmin() ? service.getAny(id) : service.getPublished(id);
     }
 
     @PatchMapping("/{id}/publish")
-    EventResponse publish(@PathVariable Long id) {
+    EventResponse publish(Caller caller, @PathVariable Long id) {
+        caller.requireAnyRole(Caller.ADMIN);
         return service.publish(id);
     }
 
     @PatchMapping("/{id}/close")
-    EventResponse close(@PathVariable Long id) {
+    EventResponse close(Caller caller, @PathVariable Long id) {
+        caller.requireAnyRole(Caller.ADMIN);
         return service.close(id);
     }
 }

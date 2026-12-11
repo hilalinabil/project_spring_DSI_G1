@@ -27,6 +27,10 @@ public class Customer {
 
     private String phone;
 
+    /** The Keycloak user (JWT "sub") this customer belongs to; null for customers created by an admin. */
+    @Column(unique = true, length = 64)
+    private String subject;
+
     @Column(nullable = false, updatable = false)
     private Instant createdAt = Instant.now();
 
@@ -48,10 +52,16 @@ public class Customer {
         this.phone = phone;
     }
 
+    /** Links this customer to a Keycloak user (first login of an existing customer). */
+    public void linkTo(String subject) {
+        this.subject = subject;
+    }
+
     public Long getId() { return id; }
     public String getFirstName() { return firstName; }
     public String getLastName() { return lastName; }
     public String getEmail() { return email; }
     public String getPhone() { return phone; }
     public Instant getCreatedAt() { return createdAt; }
+    public String getSubject() { return subject; }
 }

@@ -1,6 +1,7 @@
 package com.ticketflow.bookingservice.dto;
 
 import com.ticketflow.bookingservice.entity.BookingStatus;
+import com.ticketflow.bookingservice.entity.CancellationReason;
 import java.math.BigDecimal;
 import java.time.Instant;
 
@@ -12,5 +13,7 @@ public record BookingResponse(
         BigDecimal unitPrice,
         BigDecimal totalPrice,
         BookingStatus status,
-        Instant createdAt) {
+        CancellationReason cancellationReason,
+        Instant createdAt,
+        Instant expiresAt) {
 }

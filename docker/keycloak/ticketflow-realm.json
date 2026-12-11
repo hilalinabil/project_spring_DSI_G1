@@ -1,0 +1,170 @@
+{
+  "realm": "ticketflow",
+  "displayName": "TicketFlow",
+  "enabled": true,
+  "sslRequired": "external",
+  "registrationAllowed": true,
+  "registrationEmailAsUsername": false,
+  "loginWithEmailAllowed": true,
+  "duplicateEmailsAllowed": false,
+  "resetPasswordAllowed": false,
+  "verifyEmail": false,
+  "rememberMe": true,
+  "accessTokenLifespan": 900,
+  "ssoSessionIdleTimeout": 3600,
+  "roles": {
+    "realm": [
+      {
+        "name": "CUSTOMER",
+        "description": "Books seats, pays, sees their own bookings, payments, tickets and notifications"
+      },
+      {
+        "name": "STAFF",
+        "description": "Checks tickets in at the venue"
+      },
+      {
+        "name": "ADMIN",
+        "description": "Manages the event catalogue and the customers"
+      }
+    ]
+  },
+  "defaultRole": {
+    "name": "default-roles-ticketflow",
+    "description": "Every new user (self-registration included) is a CUSTOMER",
+    "composite": true,
+    "composites": {
+      "realm": [
+        "CUSTOMER",
+        "offline_access",
+        "uma_authorization"
+      ]
+    }
+  },
+  "clients": [
+    {
+      "clientId": "ticketflow-web",
+      "name": "TicketFlow web front end",
+      "description": "Public client (no secret): browser apps use the authorization code flow with PKCE. Direct access grants (password) are enabled for local testing with curl ONLY.",
+      "enabled": true,
+      "publicClient": true,
+      "protocol": "openid-connect",
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": true,
+      "serviceAccountsEnabled": false,
+      "redirectUris": [
+        "http://localhost:4200/*",
+        "http://localhost:8080/swagger-ui/oauth2-redirect.html"
+      ],
+      "webOrigins": [
+        "http://localhost:4200",
+        "http://localhost:8080"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://localhost:4200/*"
+      },
+      "defaultClientScopes": [
+        "web-origins",
+        "acr",
+        "profile",
+        "roles",
+        "basic",
+        "email"
+      ],
+      "optionalClientScopes": [
+        "offline_access"
+      ],
+      "protocolMappers": [
+        {
+          "name": "audience ticketflow-api",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.custom.audience": "ticketflow-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        }
+      ]
+    }
+  ],
+  "users": [
+    {
+      "username": "alice",
+      "email": "alice@ticketflow.local",
+      "emailVerified": true,
+      "firstName": "Alice",
+      "lastName": "Martin",
+      "enabled": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "alice123",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "default-roles-ticketflow"
+      ]
+    },
+    {
+      "username": "bob",
+      "email": "bob@ticketflow.local",
+      "emailVerified": true,
+      "firstName": "Bob",
+      "lastName": "Benali",
+      "enabled": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "bob123",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "default-roles-ticketflow"
+      ]
+    },
+    {
+      "username": "staff",
+      "email": "staff@ticketflow.local",
+      "emailVerified": true,
+      "firstName": "Sami",
+      "lastName": "Staff",
+      "enabled": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "staff123",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "default-roles-ticketflow",
+        "STAFF"
+      ]
+    },
+    {
+      "username": "admin",
+      "email": "admin@ticketflow.local",
+      "emailVerified": true,
+      "firstName": "Amina",
+      "lastName": "Admin",
+      "enabled": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "admin123",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "default-roles-ticketflow",
+        "ADMIN"
+      ]
+    }
+  ]
+}

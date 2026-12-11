@@ -1,0 +1,2 @@
+com.ticketflow.web.WebAutoConfiguration
+com.ticketflow.web.OpenApiAutoConfiguration

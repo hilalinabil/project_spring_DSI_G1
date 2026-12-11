@@ -1,19 +1,35 @@
-# Test copy of src/main/resources/application.yaml: no Config Server, no Eureka.
-# The broker is an embedded one (@EmbeddedKafka sets spring.kafka.bootstrap-servers).
-# Kafka consumer settings: same values as notification-service.yaml in the config repo.
+# Tests: no Config Server, Eureka or MySQL (H2). Listeners stay stopped except
+# in NotificationListenersTest (embedded broker).
 spring:
   application:
     name: notification-service
   cloud:
     config:
       enabled: false
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: create-drop
   kafka:
+    bootstrap-servers: localhost:9094
+    listener:
+      auto-startup: false
     consumer:
       auto-offset-reset: earliest
 eureka:
   client:
     enabled: false
 ticketflow:
+  messaging:
+    outbox:
+      enabled: false
+    consumer:
+      initial-backoff: 100ms
+      max-retries: 1
   kafka:
     topics:
       booking-created: ticketflow.booking.created
+      booking-confirmed: ticketflow.booking.confirmed
+      booking-cancelled: ticketflow.booking.cancelled
+      payment-failed: ticketflow.payment.failed
+      payment-refunded: ticketflow.payment.refunded

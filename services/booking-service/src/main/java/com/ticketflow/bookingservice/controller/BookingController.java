@@ -4,6 +4,7 @@ import com.ticketflow.bookingservice.dto.BookingRequest;
 import com.ticketflow.bookingservice.dto.BookingResponse;
 import com.ticketflow.bookingservice.dto.PageResponse;
 import com.ticketflow.bookingservice.service.BookingService;
+import com.ticketflow.web.Caller;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -32,23 +33,37 @@ public class BookingController {
     }
 
     @PostMapping
-    ResponseEntity<BookingResponse> create(@Valid @RequestBody BookingRequest request) {
-        BookingResponse created = service.create(request);
+    ResponseEntity<BookingResponse> create(Caller caller, @Valid @RequestBody BookingRequest request) {
+        Long customerId = caller.isAdmin() && request.customerId() != null
+                ? request.customerId()
+                : caller.requireCustomerId();
+        BookingResponse created = service.create(new BookingRequest(customerId, request.eventId(), request.quantity()));
         URI location = ServletUriComponentsBuilder.fromCurrentRequest()
                 .path("/{id}").buildAndExpand(created.id()).toUri();
         return ResponseEntity.created(location).body(created);
     }
 
-    @GetMapping("/{id}")
-    BookingResponse get(@PathVariable Long id) {
-        return service.get(id);
+    /** Cancels a PENDING_PAYMENT or CONFIRMED booking (409 otherwise). Its owner or an ADMIN. */
+    @PostMapping("/{id}/cancel")
+    BookingResponse cancel(Caller caller, @PathVariable Long id) {
+        caller.requireOwnerOrAdmin(service.get(id).customerId());
+        return service.cancel(id);
     }
 
+    @GetMapping("/{id}")
+    BookingResponse get(Caller caller, @PathVariable Long id) {
+        BookingResponse booking = service.get(id);
+        caller.requireOwnerOrAdmin(booking.customerId());
+        return booking;
+    }
+
+    /** The caller's bookings, newest first. An ADMIN names the customer. */
     @GetMapping
     PageResponse<BookingResponse> listByCustomer(
-            @RequestParam @Min(1) Long customerId,
+            Caller caller,
+            @RequestParam(required = false) @Min(1) Long customerId,
             @RequestParam(defaultValue = "0") @Min(0) int page,
             @RequestParam(defaultValue = "20") @Min(1) @Max(MAX_PAGE_SIZE) int size) {
-        return service.listByCustomer(customerId, page, size);
+        return service.listByCustomer(caller.customerScope(customerId), page, size);
     }
 }
