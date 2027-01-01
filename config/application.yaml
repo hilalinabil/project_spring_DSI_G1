@@ -1,0 +1,43 @@
+# Shared by every config client. Hosts use placeholders with localhost defaults:
+# outside Docker nothing is set; docker compose sets EUREKA_URL and
+# KAFKA_BOOTSTRAP_SERVERS.
+eureka:
+  client:
+    service-url:
+      defaultZone: ${EUREKA_URL:http://localhost:8761/eureka/}
+  instance:
+    prefer-ip-address: true
+spring:
+  kafka:
+    # Outside Docker: the broker's host listener (127.0.0.1:9094).
+    # docker compose sets KAFKA_BOOTSTRAP_SERVERS=kafka:9092 (internal listener).
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9094}
+    # Values are JSON strings (no Spring type headers): every consumer owns its
+    # copy of the contract. Producers = the outbox relays and the dead-letter
+    # publisher of each service.
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      acks: all
+      properties:
+        enable.idempotence: true
+        # The relay never blocks long on a broker that is down: the row stays
+        # in the outbox and is retried on the next run.
+        max.block.ms: 5000
+        request.timeout.ms: 5000
+        delivery.timeout.ms: 10000
+    consumer:
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      # First start of a consumer group: read what was published before it existed.
+      auto-offset-reset: earliest
+# Topic names, created by docker/kafka/create-topics.sh (each with a .dlt).
+ticketflow:
+  kafka:
+    topics:
+      booking-created: ticketflow.booking.created
+      booking-confirmed: ticketflow.booking.confirmed
+      booking-cancelled: ticketflow.booking.cancelled
+      payment-succeeded: ticketflow.payment.succeeded
+      payment-failed: ticketflow.payment.failed
+      payment-refunded: ticketflow.payment.refunded

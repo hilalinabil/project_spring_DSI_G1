@@ -200,21 +200,15 @@ services:
     image: ticketflow/customer-service:local
     container_name: ticketflow-customer-service
     environment:
-      # Its local application.yml is frozen and hard-codes a localhost import.
-      # Imports are processed per file, so SPRING_CONFIG_IMPORT alone would ADD
-      # an import and the file's localhost one would still fail. Instead, skip
-      # the packaged application.yml (empty config location) and give its
-      # three settings here. Everything else comes from the config repo.
-      SPRING_CONFIG_LOCATION: optional:file:/app/config/
-      SPRING_APPLICATION_NAME: customer-service
-      SPRING_CLOUD_CONFIG_LABEL: main
-      SPRING_CONFIG_IMPORT: configserver:http://config-server:8888
+      CONFIG_SERVER_URL: http://config-server:8888
       EUREKA_URL: http://discovery-server:8761/eureka/
       DB_HOST: mysql
       DB_USERNAME: customer_user
       DB_PASSWORD: ${CUSTOMER_DB_PASSWORD}
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
     depends_on:
+      config-server:
+        condition: service_healthy
       discovery-server:
         condition: service_healthy
 

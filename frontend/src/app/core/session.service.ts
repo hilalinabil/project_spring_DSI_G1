@@ -8,8 +8,10 @@ const ROLES: readonly Role[] = ['CUSTOMER', 'STAFF', 'ADMIN'];
 
 /** TicketFlow realm roles of an access token's payload (Keycloak: realm_access.roles). */
 export function rolesOf(payload: Record<string, unknown> | null | undefined): Role[] {
-  const access = payload?.['realm_access'] as { roles?: string[] } | undefined;
-  return (access?.roles ?? []).filter((r): r is Role => (ROLES as readonly string[]).includes(r));
+  const access = payload?.['realm_access'] as { roles?: unknown } | undefined;
+  const roles = access?.roles;
+  if (!Array.isArray(roles)) return [];
+  return roles.filter((r): r is Role => typeof r === 'string' && (ROLES as readonly string[]).includes(r));
 }
 
 /**

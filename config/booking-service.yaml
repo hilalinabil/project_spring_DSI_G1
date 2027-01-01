@@ -1,0 +1,106 @@
+server:
+  port: 8083
+  # Build links (Location header) from the Host forwarded by the gateway.
+  forward-headers-strategy: framework
+spring:
+  datasource:
+    # DB_HOST: "mysql" in docker compose, localhost otherwise.
+    # Credentials come ONLY from the environment (root .env), never from this repo.
+    url: jdbc:mysql://${DB_HOST:localhost}:3306/booking_db
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: update
+  cloud:
+    openfeign:
+      client:
+        config:
+          # Fail fast: a dependency that is down or too slow gives a 503 in ~3 s.
+          # Feign itself never retries (Retryer.NEVER_RETRY); booking-service
+          # retries idempotent calls itself (ticketflow.booking.remote-attempts):
+          # the reservation is keyed by booking id, so a retry never reserves twice.
+          event-service:
+            connect-timeout: 2000
+            read-timeout: 3000
+          customer-service:
+            connect-timeout: 2000
+            read-timeout: 3000
+      # Every Feign call goes through a Resilience4j circuit breaker (no Feign
+      # fallback: a dependency that is down gives a 503, never a fake success).
+      circuitbreaker:
+        enabled: true
+        group:
+          enabled: true
+# Kafka (producer = outbox relay, consumer of payment.succeeded) and topic
+# names: application.yaml.
+ticketflow:
+  booking:
+    # Seats are held this long for an unpaid booking, then released (expiry job).
+    payment-timeout: 15m
+    # payment-service refuses payments after the deadline; the expiry job cancels
+    # this much later, so a payment accepted just in time gets confirmed.
+    expiry-grace: 2m
+    # A booking still RESERVING after this (crash during creation) is cancelled.
+    reserving-timeout: 2m
+    # Idempotent remote calls (GETs, reservation keyed by booking id) are tried
+    # at most twice on a technical failure; never when the circuit is OPEN.
+    remote-attempts: 2
+    retry-backoff: 300ms
+    expiry-interval: 30s
+# ONE breaker per Feign client. The names are the Feign client names: the app's
+# FeignCircuitBreakerConfig makes the breaker id = client name (group mode alone
+# still creates one breaker per METHOD, e.g. "EventClientgetEventLong").
+# Check: GET /actuator/circuitbreakers on booking-service (internal port 8083).
+resilience4j:
+  circuitbreaker:
+    configs:
+      remote-service:
+        sliding-window-type: COUNT_BASED
+        sliding-window-size: 10
+        minimum-number-of-calls: 5
+        failure-rate-threshold: 50
+        wait-duration-in-open-state: 10s
+        permitted-number-of-calls-in-half-open-state: 3
+        # Only technical failures count: connection refused / timeouts
+        # (RetryableException), 5xx and "no instance" (ServiceUnavailableException,
+        # from FeignErrorDecoder), time limiter timeouts.
+        record-exceptions:
+          - feign.RetryableException
+          - com.ticketflow.bookingservice.exception.ServiceUnavailableException
+          - java.util.concurrent.TimeoutException
+        # Business answers never open the circuit (unknown event, DRAFT event,
+        # not enough seats): neither failure nor success.
+        ignore-exceptions:
+          - com.ticketflow.bookingservice.exception.RemoteNotFoundException
+          - com.ticketflow.bookingservice.exception.RemoteConflictException
+          - feign.FeignException$NotFound
+          - feign.FeignException$BadRequest
+          - jakarta.validation.ValidationException
+    instances:
+      event-service:
+        base-config: remote-service
+      customer-service:
+        base-config: remote-service
+  timelimiter:
+    configs:
+      remote-service:
+        # Above Feign's read-timeout (3000 ms): Feign's own timeout fires first.
+        timeout-duration: 4s
+    instances:
+      event-service:
+        base-config: remote-service
+      customer-service:
+        base-config: remote-service
+management:
+  endpoints:
+    web:
+      exposure:
+        # booking-service's port is not published and the gateway routes only
+        # /api/bookings/**: these endpoints are internal (docker compose exec).
+        include: health,info,circuitbreakers,circuitbreakerevents
+  endpoint:
+    health:
+      # Shows components.circuitBreakers (state per dependency).
+      show-details: always

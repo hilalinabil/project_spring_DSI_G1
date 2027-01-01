@@ -41,6 +41,7 @@ class GatewaySecurityTest {
 
     static final AtomicReference<Map<String, String>> lastHeaders = new AtomicReference<>();
     static final AtomicInteger resolveCalls = new AtomicInteger();
+    static final AtomicInteger raceConflicts = new AtomicInteger();
     static final HttpServer stub = startStub();
 
     @DynamicPropertySource
@@ -78,6 +79,8 @@ class GatewaySecurityTest {
         when(jwtDecoder.decode("token-admin"))
                 .thenReturn(Mono.just(jwt("admin-sub", "admin@example.com", "ADMIN", "CUSTOMER")));
         when(jwtDecoder.decode("token-staff")).thenReturn(Mono.just(jwt("staff-sub", "staff@example.com", "STAFF")));
+        when(jwtDecoder.decode("token-race"))
+                .thenReturn(Mono.just(jwt("race-sub", "race@example.com", "CUSTOMER")));
     }
 
     @Test
@@ -111,6 +114,21 @@ class GatewaySecurityTest {
                 .containsEntry("x-customer-id", "42")
                 .containsEntry("x-user-roles", "CUSTOMER"); // offline_access is not forwarded
         assertThat(resolveCalls.get() - before).isEqualTo(1); // cached after the first request
+    }
+
+    @Test
+    void resolveConflictIsRetriedOnceAndThenCached() {
+        raceConflicts.set(0);
+        int before = resolveCalls.get();
+
+        for (int i = 0; i < 2; i++) {
+            client.get().uri("/api/bookings").header("Authorization", "Bearer token-race")
+                    .exchange().expectStatus().isOk();
+        }
+
+        assertThat(lastHeaders.get()).containsEntry("x-customer-id", "77");
+        assertThat(raceConflicts.get()).isEqualTo(1); // one 409, then success
+        assertThat(resolveCalls.get() - before).isEqualTo(2); // 409 + retry on the first request, cached on the second
     }
 
     @Test
@@ -160,17 +178,22 @@ class GatewaySecurityTest {
         try {
             HttpServer server = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
             server.createContext("/internal/customers/resolve", exchange -> {
-                exchange.getRequestBody().readAllBytes();
+                String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
                 resolveCalls.incrementAndGet();
-                reply(exchange, "{\"id\":42,\"email\":\"alice@example.com\"}");
+                if (body.contains("race@example.com") && raceConflicts.compareAndSet(0, 1)) {
+                    reply(exchange, 409, "{\"message\":\"a customer with this email is already linked\"}");
+                } else {
+                    String id = body.contains("race@example.com") ? "77" : "42";
+                    reply(exchange, 200, "{\"id\":" + id + "}");
+                }
             });
-            server.createContext("/v3/api-docs", exchange -> reply(exchange, "{\"openapi\":\"3.1.0\"}"));
+            server.createContext("/v3/api-docs", exchange -> reply(exchange, 200, "{\"openapi\":\"3.1.0\"}"));
             server.createContext("/api/", exchange -> {
                 exchange.getRequestBody().readAllBytes();
                 Map<String, String> headers = new java.util.HashMap<>();
                 exchange.getRequestHeaders().forEach((k, v) -> headers.put(k.toLowerCase(), String.join(",", v)));
                 lastHeaders.set(headers);
-                reply(exchange, "{}");
+                reply(exchange, 200, "{}");
             });
             server.start();
             return server;
@@ -179,10 +202,10 @@ class GatewaySecurityTest {
         }
     }
 
-    private static void reply(HttpExchange exchange, String body) throws IOException {
+    private static void reply(HttpExchange exchange, int status, String body) throws IOException {
         byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
         exchange.getResponseHeaders().add("Content-Type", "application/json");
-        exchange.sendResponseHeaders(200, bytes.length);
+        exchange.sendResponseHeaders(status, bytes.length);
         exchange.getResponseBody().write(bytes);
         exchange.close();
     }

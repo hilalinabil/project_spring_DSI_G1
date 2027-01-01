@@ -1,6 +1,7 @@
 import { Component, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { catchError, of } from 'rxjs';
 import { ApiService, errorMessage } from '../core/api.service';
 import { EventLookupService } from '../core/event-lookup.service';
 import { TICKET_STATUS } from '../core/format';
@@ -100,18 +101,22 @@ export class CheckInPage {
     const t = this.ticket();
     if (!t) return;
     this.busy.set(true);
-    this.error.set(null);
     this.api.checkIn(t.code).subscribe({
       next: (used) => {
         this.busy.set(false);
+        this.error.set(null);
         this.ticket.set(used);
         this.admitted.set(true);
         this.code = '';
       },
       error: (e) => {
         this.busy.set(false);
+        // Keep the reason visible: refresh the ticket's current state without
+        // clearing the error (e.g. "already checked in" or "void ticket").
         this.error.set(errorMessage(e));
-        this.lookup();
+        this.api.ticket(t.code).pipe(catchError(() => of(null))).subscribe((fresh) => {
+          if (fresh) this.ticket.set(fresh);
+        });
       },
     });
   }

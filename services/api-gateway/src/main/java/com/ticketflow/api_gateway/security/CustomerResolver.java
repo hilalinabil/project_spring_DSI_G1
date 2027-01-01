@@ -10,7 +10,9 @@ import org.springframework.cloud.client.loadbalancer.reactive.ReactorLoadBalance
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.stereotype.Component;
 import org.springframework.web.reactive.function.client.WebClient;
+import org.springframework.web.reactive.function.client.WebClientResponseException;
 import reactor.core.publisher.Mono;
+import reactor.util.retry.Retry;
 
 /**
  * Keycloak user (JWT sub) -> TicketFlow customer id, through customer-service's
@@ -24,6 +26,7 @@ public class CustomerResolver {
     private static final Logger log = LoggerFactory.getLogger(CustomerResolver.class);
     private static final int MAX_CACHED = 10_000;
     private static final Duration TIMEOUT = Duration.ofSeconds(3);
+    private static final Duration CONFLICT_RETRY_DELAY = Duration.ofMillis(100);
 
     record ResolveRequest(String subject, String email, String firstName, String lastName) {
     }
@@ -61,6 +64,11 @@ public class CustomerResolver {
                 .retrieve()
                 .bodyToMono(CustomerResponse.class)
                 .timeout(TIMEOUT)
+                // Two concurrent first requests of the same user race on the
+                // unique subject/email: the loser gets 409, and the second try
+                // finds the row the winner just created.
+                .retryWhen(Retry.backoff(1, CONFLICT_RETRY_DELAY)
+                        .filter(WebClientResponseException.Conflict.class::isInstance))
                 .map(CustomerResponse::id)
                 .doOnNext(id -> cache.put(jwt.getSubject(), id))
                 .onErrorResume(e -> {

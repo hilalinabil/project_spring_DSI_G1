@@ -1,0 +1,24 @@
+server:
+  port: 8081
+  # Trust X-Forwarded-* headers set by the api-gateway so generated links
+  # (e.g. the Location header) use the gateway's public host:port.
+  forward-headers-strategy: framework
+spring:
+  datasource:
+    # DB_HOST: "mysql" in docker compose, localhost otherwise.
+    # Credentials come ONLY from the environment (root .env), never from this repo.
+    url: jdbc:mysql://${DB_HOST:localhost}:3306/customer_db
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+  jpa:
+    open-in-view: false
+    hibernate:
+      # Overrides the local create-drop: keep the schema and data across restarts.
+      ddl-auto: update
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,refresh
+ticketflow:
+  message: "Bienvenue dans TicketFlow - configuration v1"

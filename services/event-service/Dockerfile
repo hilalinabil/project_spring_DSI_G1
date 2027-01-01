@@ -22,15 +22,16 @@ COPY services/notification-service/pom.xml services/notification-service/
 COPY services/payment-service/pom.xml      services/payment-service/
 COPY services/ticket-service/pom.xml       services/ticket-service/
 
-# Dependencies in their own layer: only re-downloaded when a POM changes.
-RUN ./mvnw -B -ntp -pl services/event-service -am dependency:go-offline
-
-# Sources of the shared library (built by -am when this module uses it) and of
-# this module, then package.
+# Sources of the shared libraries (built by -am when this module uses them) and
+# of this module, then package. The Maven repository is a BuildKit cache mount:
+# it persists across builds and is shared by all service images, so dependencies
+# are downloaded once instead of once per image. sharing=locked serializes the
+# Maven runs that use the cache. Tests are not compiled in the runtime image.
 COPY libs/ticketflow-messaging/src libs/ticketflow-messaging/src
 COPY libs/ticketflow-web/src libs/ticketflow-web/src
 COPY services/event-service/src services/event-service/src
-RUN ./mvnw -B -ntp -pl services/event-service -am package -DskipTests
+RUN --mount=type=cache,target=/root/.m2,sharing=locked \
+    ./mvnw -B -ntp -pl services/event-service -am -Dmaven.test.skip=true package
 
 # ---------- 2. run stage: JRE 21 only ----------
 FROM eclipse-temurin:21.0.9_10-jre-noble
