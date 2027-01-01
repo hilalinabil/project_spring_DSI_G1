@@ -1,0 +1,11 @@
+spring:
+  jpa:
+    hibernate:
+      ddl-auto: create-drop
+  kafka:
+    bootstrap-servers: localhost:1
+ticketflow:
+  messaging:
+    outbox:
+      # The tests call relay() themselves: keep the scheduler out of the way.
+      initial-delay: 1h

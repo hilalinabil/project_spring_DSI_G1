@@ -1,0 +1,23 @@
+server:
+  port: 8085
+  forward-headers-strategy: framework
+spring:
+  datasource:
+    # Credentials come ONLY from the environment (root .env), never from this repo.
+    url: jdbc:mysql://${DB_HOST:localhost}:3306/payment_db
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: update
+# Consumes booking.created / booking.cancelled, publishes payment.* through its
+# outbox (Kafka settings and topic names: application.yaml).
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: always

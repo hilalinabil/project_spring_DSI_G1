@@ -1,0 +1,50 @@
+# Test copy of src/main/resources/application.yaml (same name, so it replaces it
+# on the test classpath). Tests run without a Config Server, Eureka or Keycloak:
+# the routes point at a local stub (simple discovery), the JWT decoder is mocked.
+spring:
+  application:
+    name: api-gateway
+  cloud:
+    config:
+      enabled: false
+    gateway:
+      server:
+        webflux:
+          discovery:
+            locator:
+              enabled: false
+          routes:
+            - id: customer-service
+              uri: lb://customer-service
+              predicates:
+                - Path=/api/customers/**
+            - id: event-service
+              uri: lb://event-service
+              predicates:
+                - Path=/api/events/**
+            - id: booking-service
+              uri: lb://booking-service
+              predicates:
+                - Path=/api/bookings/**
+            - id: booking-service-docs
+              uri: lb://booking-service
+              predicates:
+                - Path=/docs/booking-service/v3/api-docs
+              filters:
+                - SetPath=/v3/api-docs
+            - id: ticket-service
+              uri: lb://ticket-service
+              predicates:
+                - Path=/api/tickets/**
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          jwk-set-uri: http://localhost:1/certs
+eureka:
+  client:
+    enabled: false
+springdoc:
+  swagger-ui:
+    urls:
+      - { name: booking-service, url: /docs/booking-service/v3/api-docs }

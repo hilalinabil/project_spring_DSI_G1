@@ -1,0 +1,25 @@
+server:
+  port: 8084
+  forward-headers-strategy: framework
+spring:
+  datasource:
+    # Credentials come ONLY from the environment (root .env), never from this repo.
+    url: jdbc:mysql://${DB_HOST:localhost}:3306/notification_db
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: update
+# Consumer of the booking and payment topics (Kafka settings and topic names:
+# application.yaml). De-duplication is durable (processed_messages table, same
+# transaction as the stored notification). Publishes nothing: no outbox relay.
+ticketflow:
+  messaging:
+    outbox:
+      enabled: false
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info

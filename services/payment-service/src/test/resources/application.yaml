@@ -1,0 +1,30 @@
+# Tests: no Config Server, Eureka, MySQL or Kafka (H2, listeners and relay off;
+# the tests call the listener methods and read the outbox table).
+spring:
+  application:
+    name: payment-service
+  cloud:
+    config:
+      enabled: false
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: create-drop
+  kafka:
+    bootstrap-servers: localhost:9094
+    listener:
+      auto-startup: false
+eureka:
+  client:
+    enabled: false
+ticketflow:
+  messaging:
+    outbox:
+      enabled: false
+  kafka:
+    topics:
+      booking-created: ticketflow.booking.created
+      booking-cancelled: ticketflow.booking.cancelled
+      payment-succeeded: ticketflow.payment.succeeded
+      payment-failed: ticketflow.payment.failed
+      payment-refunded: ticketflow.payment.refunded

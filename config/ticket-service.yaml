@@ -1,0 +1,24 @@
+server:
+  port: 8086
+  forward-headers-strategy: framework
+spring:
+  datasource:
+    # Credentials come ONLY from the environment (root .env), never from this repo.
+    url: jdbc:mysql://${DB_HOST:localhost}:3306/ticket_db
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: update
+# Consumes booking.confirmed / booking.cancelled (Kafka settings and topic
+# names: application.yaml). Publishes nothing: no outbox relay.
+ticketflow:
+  messaging:
+    outbox:
+      enabled: false
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info

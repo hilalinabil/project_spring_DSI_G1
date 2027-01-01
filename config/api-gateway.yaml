@@ -1,0 +1,133 @@
+server:
+  port: 8080
+spring:
+  # Keycloak access tokens (see SecurityConfig in the gateway). Keys are fetched
+  # from jwk-set-uri (internal URL in Docker); issuer-uri is only compared with
+  # the token's "iss" (the public URL the token was issued for), never called.
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          jwk-set-uri: ${KEYCLOAK_JWK_SET_URI:http://localhost:8180/realms/ticketflow/protocol/openid-connect/certs}
+          issuer-uri: ${KEYCLOAK_ISSUER_URI:http://localhost:8180/realms/ticketflow}
+          audiences: ticketflow-api
+  cloud:
+    gateway:
+      server:
+        webflux:
+          discovery:
+            locator:
+              enabled: false
+          # Forward the client's Host (e.g. localhost:8080) to the services, so
+          # links they build (Location header) point to the gateway, not to the
+          # container. Safer than trusting X-Forwarded-* headers from clients.
+          default-filters:
+            - PreserveHostHeader
+          routes:
+            - id: customer-service
+              uri: lb://customer-service
+              predicates:
+                - Path=/api/customers/**
+              filters:
+                - AddResponseHeader=X-Served-By, api-gateway
+            # Public event API only. /internal/** (booking-service -> event-service)
+            # is deliberately NOT routed: no route matches it, so the gateway returns 404.
+            - id: event-service
+              uri: lb://event-service
+              predicates:
+                - Path=/api/events/**
+              filters:
+                - AddResponseHeader=X-Served-By, api-gateway
+            - id: booking-service
+              uri: lb://booking-service
+              predicates:
+                - Path=/api/bookings/**
+              filters:
+                - AddResponseHeader=X-Served-By, api-gateway
+            - id: payment-service
+              uri: lb://payment-service
+              predicates:
+                - Path=/api/payments/**
+              filters:
+                - AddResponseHeader=X-Served-By, api-gateway
+            - id: ticket-service
+              uri: lb://ticket-service
+              predicates:
+                - Path=/api/tickets/**
+              filters:
+                - AddResponseHeader=X-Served-By, api-gateway
+            - id: notification-service
+              uri: lb://notification-service
+              predicates:
+                - Path=/api/notifications/**
+              filters:
+                - AddResponseHeader=X-Served-By, api-gateway
+            # OpenAPI documents for the gateway's Swagger UI (/swagger-ui.html):
+            # /docs/{service}/v3/api-docs -> that service's /v3/api-docs. Only
+            # this exact path is routed (no actuator, no /internal/**).
+            - id: customer-service-docs
+              uri: lb://customer-service
+              predicates:
+                - Path=/docs/customer-service/v3/api-docs
+              filters:
+                - SetPath=/v3/api-docs
+            - id: event-service-docs
+              uri: lb://event-service
+              predicates:
+                - Path=/docs/event-service/v3/api-docs
+              filters:
+                - SetPath=/v3/api-docs
+            - id: booking-service-docs
+              uri: lb://booking-service
+              predicates:
+                - Path=/docs/booking-service/v3/api-docs
+              filters:
+                - SetPath=/v3/api-docs
+            - id: payment-service-docs
+              uri: lb://payment-service
+              predicates:
+                - Path=/docs/payment-service/v3/api-docs
+              filters:
+                - SetPath=/v3/api-docs
+            - id: ticket-service-docs
+              uri: lb://ticket-service
+              predicates:
+                - Path=/docs/ticket-service/v3/api-docs
+              filters:
+                - SetPath=/v3/api-docs
+            - id: notification-service-docs
+              uri: lb://notification-service
+              predicates:
+                - Path=/docs/notification-service/v3/api-docs
+              filters:
+                - SetPath=/v3/api-docs
+management:
+  endpoint:
+    gateway:
+      access: read-only
+  endpoints:
+    web:
+      exposure:
+        include: health,info,gateway
+springdoc:
+  # The gateway has no API of its own to describe: the UI lists the services'.
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    urls:
+      - { name: customer-service, url: /docs/customer-service/v3/api-docs }
+      - { name: event-service, url: /docs/event-service/v3/api-docs }
+      - { name: booking-service, url: /docs/booking-service/v3/api-docs }
+      - { name: payment-service, url: /docs/payment-service/v3/api-docs }
+      - { name: ticket-service, url: /docs/ticket-service/v3/api-docs }
+      - { name: notification-service, url: /docs/notification-service/v3/api-docs }
+    # "Authorize" logs in with Keycloak (public client, authorization code + PKCE).
+    oauth:
+      client-id: ticketflow-web
+      use-pkce-with-authorization-code-grant: true
+      scopes: [openid, profile, email]
+ticketflow:
+  security:
+    cors:
+      # Browser front ends allowed to call the API (Angular dev server).
+      allowed-origins: http://localhost:4200

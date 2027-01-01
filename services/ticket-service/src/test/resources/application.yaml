@@ -1,0 +1,27 @@
+# Tests: no Config Server, Eureka, MySQL or Kafka (H2; listeners off, the tests
+# call the listener methods).
+spring:
+  application:
+    name: ticket-service
+  cloud:
+    config:
+      enabled: false
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: create-drop
+  kafka:
+    bootstrap-servers: localhost:9094
+    listener:
+      auto-startup: false
+eureka:
+  client:
+    enabled: false
+ticketflow:
+  messaging:
+    outbox:
+      enabled: false
+  kafka:
+    topics:
+      booking-confirmed: ticketflow.booking.confirmed
+      booking-cancelled: ticketflow.booking.cancelled
